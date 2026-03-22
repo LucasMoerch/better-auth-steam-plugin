@@ -1,9 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
-import { auth, db } from "@/lib/auth";
-import { user, account } from "@/db/schema/auth";
-import { eq } from "drizzle-orm";
+import { NextRequest, NextResponse } from 'next/server';
+import { auth, db } from '@/lib/auth';
+import { user, account } from '@/db/schema/auth';
+import { eq } from 'drizzle-orm';
 
-const STEAM_VERIFY_URL = "https://steamcommunity.com/openid/login";
+const STEAM_VERIFY_URL = 'https://steamcommunity.com/openid/login';
 const STEAM_API_KEY = process.env.STEAM_WEB_API_KEY!;
 const BASE_URL = process.env.BASE_URL;
 
@@ -18,7 +18,7 @@ async function getSteamUserData(steamId: string): Promise<SteamProfile | null> {
   const url = `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/?key=${STEAM_API_KEY}&steamids=${steamId}`;
   const res = await fetch(url);
   if (!res.ok) return null;
-  const data = await res.json() as { response: { players: SteamProfile[] } };
+  const data = (await res.json()) as { response: { players: SteamProfile[] } };
   return data.response.players[0] ?? null;
 }
 
@@ -26,38 +26,47 @@ async function getSteamUserData(steamId: string): Promise<SteamProfile | null> {
 async function signCookieValue(value: string, secret: string): Promise<string> {
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
-    "raw",
+    'raw',
     encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
+    { name: 'HMAC', hash: 'SHA-256' },
     false,
-    ["sign"]
+    ['sign'],
   );
-  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(value));
+  const signature = await crypto.subtle.sign(
+    'HMAC',
+    key,
+    encoder.encode(value),
+  );
   const b64 = btoa(String.fromCharCode(...new Uint8Array(signature)));
   return `${value}.${b64}`;
 }
 
 // GET function to call at /api/steam/callback
 export async function GET(request: NextRequest) {
-  const params = Object.fromEntries(new URL(request.url).searchParams.entries()); // Retrieve params from url
+  const params = Object.fromEntries(
+    new URL(request.url).searchParams.entries(),
+  ); // Retrieve params from url
 
-  if (params["openid.mode"] !== "id_res") { // If not successful
+  if (params['openid.mode'] !== 'id_res') {
+    // If not successful
     return NextResponse.redirect(`${BASE_URL}/login?error=auth_failed`);
   }
 
   // Verify with Steam
   const verifyUrl = new URL(STEAM_VERIFY_URL);
-  Object.entries(params).forEach(([k, v]) => verifyUrl.searchParams.append(k, v));
-  verifyUrl.searchParams.set("openid.mode", "check_authentication");
+  Object.entries(params).forEach(([k, v]) =>
+    verifyUrl.searchParams.append(k, v),
+  );
+  verifyUrl.searchParams.set('openid.mode', 'check_authentication');
   const verifyBody = await (await fetch(verifyUrl.toString())).text();
 
-  if (!verifyBody.includes("is_valid:true")) {
+  if (!verifyBody.includes('is_valid:true')) {
     return NextResponse.redirect(`${BASE_URL}/login?error=auth_failed`);
   }
 
   // Extract SteamID64
-  const steamIdMatch = params["openid.claimed_id"]?.match(
-    /https:\/\/steamcommunity\.com\/openid\/id\/(\d+)/
+  const steamIdMatch = params['openid.claimed_id']?.match(
+    /https:\/\/steamcommunity\.com\/openid\/id\/(\d+)/,
   );
   if (!steamIdMatch) {
     return NextResponse.redirect(`${BASE_URL}/login?error=invalid_steamid`);
@@ -112,7 +121,7 @@ export async function GET(request: NextRequest) {
     await db.insert(account).values({
       id: crypto.randomUUID(),
       accountId: steamIdStr,
-      providerId: "steam",
+      providerId: 'steam',
       userId: appUser.id,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -125,18 +134,18 @@ export async function GET(request: NextRequest) {
     appUser.id,
     undefined,
     false,
-    {}
+    {},
   );
 
   const signedToken = await signCookieValue(newSession.token, ctx.secret);
 
   const response = NextResponse.redirect(`${BASE_URL}/dashboard`);
-  response.cookies.set("better-auth.session_token", signedToken, {
+  response.cookies.set('better-auth.session_token', signedToken, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
     maxAge: 30 * 24 * 60 * 60,
-    path: "/",
+    path: '/',
   });
   return response;
 }
