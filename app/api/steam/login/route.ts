@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const STEAM_OPENID_URL = "https://steamcommunity.com/openid/login";
-const BASE_URL = "http://localhost:3000";
+const STEAM_OPENID_URL = process.env.STEAM_OPENID_URL!;
+const BASE_URL = process.env.BASE_URL!;
 
 export async function GET(request: NextRequest) {
   const url = new URL(STEAM_OPENID_URL);
