@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth, db } from "@/lib/auth";
-import { user, account } from "@/lib/auth-schema";
+import { user, account } from "@/db/schema/auth";
 import { eq } from "drizzle-orm";
 
 const STEAM_VERIFY_URL = "https://steamcommunity.com/openid/login";
