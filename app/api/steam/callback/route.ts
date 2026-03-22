@@ -3,7 +3,7 @@ import { auth, db } from '@/lib/auth';
 import { user, account } from '@/db/schema/auth';
 import { eq } from 'drizzle-orm';
 
-const STEAM_VERIFY_URL = 'https://steamcommunity.com/openid/login';
+const STEAM_VERIFY_URL = process.env.STEAM_OPENID_URL!;
 const STEAM_API_KEY = process.env.STEAM_WEB_API_KEY!;
 const BASE_URL = process.env.BASE_URL;
 
