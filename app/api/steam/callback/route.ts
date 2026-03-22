@@ -130,12 +130,8 @@ export async function GET(request: NextRequest) {
 
   // Create session and sign cookie
   const ctx = await auth.$context;
-  const newSession = await ctx.internalAdapter.createSession(
-    appUser.id,
-    undefined,
-    false,
-    {},
-  );
+  const newSession = await ctx.internalAdapter.createSession(appUser.id);
+
 
   const signedToken = await signCookieValue(newSession.token, ctx.secret);
 
