@@ -1,3 +1,5 @@
+import {getRequestConfig} from "next-intl/server";
+import {cookies} from "next/headers";
 import { NextRequest, NextResponse } from 'next/server';
 import { auth, db } from '@/lib/auth';
 import { user, account } from '@/db/schema/auth';
@@ -134,7 +136,10 @@ export async function GET(request: NextRequest) {
 
   const signedToken = await signCookieValue(newSession.token, ctx.secret);
 
-  const response = NextResponse.redirect(`${BASE_URL}/dashboard`);
+  const store = await cookies();
+  const locale = store.get('locale')?.value || 'en';
+
+  const response = NextResponse.redirect(`${BASE_URL}/${locale}/dashboard`);
   response.cookies.set('better-auth.session_token', signedToken, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
