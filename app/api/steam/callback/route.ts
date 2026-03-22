@@ -1,5 +1,5 @@
-import {getRequestConfig} from "next-intl/server";
-import {cookies} from "next/headers";
+import { getRequestConfig } from 'next-intl/server';
+import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 import { auth, db } from '@/lib/auth';
 import { user, account } from '@/db/schema/auth';
