@@ -132,7 +132,6 @@ export async function GET(request: NextRequest) {
   const ctx = await auth.$context;
   const newSession = await ctx.internalAdapter.createSession(appUser.id);
 
-
   const signedToken = await signCookieValue(newSession.token, ctx.secret);
 
   const response = NextResponse.redirect(`${BASE_URL}/dashboard`);
