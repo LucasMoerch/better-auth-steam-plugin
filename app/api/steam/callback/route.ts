@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 
 const STEAM_VERIFY_URL = "https://steamcommunity.com/openid/login";
 const STEAM_API_KEY = process.env.STEAM_WEB_API_KEY!;
-const BASE_URL = "http://localhost:3000"; // For now
+const BASE_URL = process.env.BASE_URL;
 
 interface SteamProfile {
   steamid: string;
