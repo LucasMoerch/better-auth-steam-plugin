@@ -1,9 +1,9 @@
-import {account, user} from '@/db/schema/auth';
-import {auth, db} from '@/lib/auth';
-import {storeInventoryForUser} from "@/lib/connections/store-inventory";
-import {eq} from 'drizzle-orm';
-import {getLocale} from "next-intl/server";
-import {NextRequest, NextResponse} from 'next/server';
+import { account, user } from '@/db/schema/auth';
+import { auth, db } from '@/lib/auth';
+import { storeInventoryForUser } from '@/lib/connections/store-inventory';
+import { eq } from 'drizzle-orm';
+import { getLocale } from 'next-intl/server';
+import { NextRequest, NextResponse } from 'next/server';
 
 const STEAM_VERIFY_URL = process.env.STEAM_OPENID_URL!;
 const STEAM_API_KEY = process.env.STEAM_WEB_API_KEY!;
