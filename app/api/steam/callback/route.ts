@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth, db } from '@/lib/auth';
 import { user, account } from '@/db/schema/auth';
 import { eq } from 'drizzle-orm';
+import { storeInventoryForUser } from '@/lib/connections/store-inventory';
 
 const STEAM_VERIFY_URL = process.env.STEAM_OPENID_URL!;
 const STEAM_API_KEY = process.env.STEAM_WEB_API_KEY!;
@@ -72,7 +73,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${BASE_URL}/login?error=invalid_steamid`);
   }
   const steamIdStr = steamIdMatch[1];
-  const steamIdNum = Number(steamIdStr);
+  const steamIdNum = BigInt(steamIdStr);
 
   // Fetch Steam profile
   const steamProfile = await getSteamUserData(steamIdStr);
@@ -85,7 +86,10 @@ export async function GET(request: NextRequest) {
     where: eq(user.steamId, steamIdNum),
   });
 
+  let isNewUser = false;
+
   if (!appUser) {
+    isNewUser = true;
     [appUser] = await db
       .insert(user)
       .values({
@@ -112,6 +116,17 @@ export async function GET(request: NextRequest) {
       .where(eq(user.steamId, steamIdNum));
   }
 
+  // Fetch and store database at first login
+  if (isNewUser) {
+    try {
+      const count = await storeInventoryForUser(appUser.id, steamIdNum);
+      console.log(`Stored ${count} inventory items for new user ${appUser.id}`);
+    } catch (err) {
+      // Do not block login if inventory is private or API is down
+      console.error('Failed to fetch inventory on first login:', err);
+    }
+  }
+
   // Upsert Steam account record
   const existingAccount = await db.query.account.findFirst({
     where: eq(account.accountId, steamIdStr),
@@ -131,7 +146,6 @@ export async function GET(request: NextRequest) {
   // Create session and sign cookie
   const ctx = await auth.$context;
   const newSession = await ctx.internalAdapter.createSession(appUser.id);
-
 
   const signedToken = await signCookieValue(newSession.token, ctx.secret);
 
