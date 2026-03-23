@@ -1,9 +1,8 @@
-import { getRequestConfig } from 'next-intl/server';
-import { cookies } from 'next/headers';
-import { NextRequest, NextResponse } from 'next/server';
-import { auth, db } from '@/lib/auth';
-import { user, account } from '@/db/schema/auth';
-import { eq } from 'drizzle-orm';
+import {account, user} from '@/db/schema/auth';
+import {auth, db} from '@/lib/auth';
+import {eq} from 'drizzle-orm';
+import {getLocale} from 'next-intl/server';
+import {NextRequest, NextResponse} from 'next/server';
 
 const STEAM_VERIFY_URL = process.env.STEAM_OPENID_URL!;
 const STEAM_API_KEY = process.env.STEAM_WEB_API_KEY!;
@@ -135,9 +134,7 @@ export async function GET(request: NextRequest) {
   const newSession = await ctx.internalAdapter.createSession(appUser.id);
 
   const signedToken = await signCookieValue(newSession.token, ctx.secret);
-
-  const store = await cookies();
-  const locale = store.get('locale')?.value || 'en';
+  const locale = await getLocale();
 
   const response = NextResponse.redirect(`${BASE_URL}/${locale}/dashboard`);
   response.cookies.set('better-auth.session_token', signedToken, {
