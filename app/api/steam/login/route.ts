@@ -1,7 +1,7 @@
 import env from '@/lib/env';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 
-export async function GET(request: NextRequest) {
+export async function GET() {
   const url = new URL(env.STEAM_OPENID_URL);
 
   url.searchParams.set('openid.ns', 'http://specs.openid.net/auth/2.0');
