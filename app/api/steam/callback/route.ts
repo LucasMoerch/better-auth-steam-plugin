@@ -1,5 +1,6 @@
 import { account, user } from '@/db/schema/auth';
-import { auth, db } from '@/lib/auth';
+import { auth } from '@/lib/auth';
+import { db } from '@/lib/db';
 import { storeInventoryForUser } from '@/lib/connections/store-inventory';
 import { eq, and, ne } from 'drizzle-orm';
 import { getLocale } from 'next-intl/server';
