@@ -1,9 +1,10 @@
 import { account, user } from '@/db/schema/auth';
 import { auth, db } from '@/lib/auth';
 import { storeInventoryForUser } from '@/lib/connections/store-inventory';
-import { eq } from 'drizzle-orm';
+import { eq, and, ne } from 'drizzle-orm';
 import { getLocale } from 'next-intl/server';
 import { NextRequest, NextResponse } from 'next/server';
+import { session } from '@/db/schema/auth';
 
 const STEAM_VERIFY_URL = process.env.STEAM_OPENID_URL!;
 const STEAM_API_KEY = process.env.STEAM_WEB_API_KEY!;
@@ -147,6 +148,11 @@ export async function GET(request: NextRequest) {
   // Create session and sign cookie
   const ctx = await auth.$context;
   const newSession = await ctx.internalAdapter.createSession(appUser.id);
+
+  // Delete all previous sessions for this user except the one just created
+  await db
+    .delete(session)
+    .where(and(eq(session.userId, appUser.id), ne(session.id, newSession.id)));
 
   const signedToken = await signCookieValue(newSession.token, ctx.secret);
   const locale = await getLocale();
