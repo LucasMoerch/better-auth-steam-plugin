@@ -6,6 +6,7 @@ import { eq, and, ne } from 'drizzle-orm';
 import { getLocale } from 'next-intl/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { session } from '@/db/schema/auth';
+import { logger } from '@/lib/logger';
 
 const STEAM_VERIFY_URL = process.env.STEAM_OPENID_URL!;
 const STEAM_API_KEY = process.env.STEAM_WEB_API_KEY!;
@@ -123,10 +124,10 @@ export async function GET(request: NextRequest) {
   if (isNewUser) {
     try {
       const count = await storeInventoryForUser(appUser.id, steamIdNum);
-      console.log(`Stored ${count} inventory items for new user ${appUser.id}`);
-    } catch (err) {
+      logger.info(`Stored ${count} inventory items for new user ${appUser.id}`);
+    } catch (error) {
       // Do not block login if inventory is private or API is down
-      console.error('Failed to fetch inventory on first login:', err);
+      logger.error({ error }, 'Failed to fetch inventory on first login');
     }
   }
 
