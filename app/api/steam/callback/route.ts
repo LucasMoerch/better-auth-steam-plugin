@@ -1,11 +1,10 @@
 import { account, user } from '@/db/schema/auth';
-import { auth } from '@/lib/auth';
+import { steamAuthExchange } from '@/db/schema/steam-exchange';
 import { db } from '@/lib/db';
 import { storeInventoryForUser } from '@/lib/connections/store-inventory';
-import { eq, and, ne } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { getLocale } from 'next-intl/server';
 import { NextRequest, NextResponse } from 'next/server';
-import { session } from '@/db/schema/auth';
 import { logger } from '@/lib/logger';
 
 const STEAM_VERIFY_URL = process.env.STEAM_OPENID_URL!;
@@ -27,23 +26,10 @@ async function getSteamUserData(steamId: string): Promise<SteamProfile | null> {
   return data.response.players[0] ?? null;
 }
 
-// We need to sign the cookie with HMAC-SHA256, as betterauth doesn't trust a raw session token
-async function signCookieValue(value: string, secret: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw',
-    encoder.encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
-  const signature = await crypto.subtle.sign(
-    'HMAC',
-    key,
-    encoder.encode(value),
-  );
-  const b64 = btoa(String.fromCharCode(...new Uint8Array(signature)));
-  return `${value}.${b64}`;
+function randomExchangeToken(): string {
+  // Opaque, unguessable token. Stored in DB as-is (consider hashing if you want extra safety).
+  // Uses Node's runtime randomUUID which is available in the Next.js Node runtime.
+  return crypto.randomUUID();
 }
 
 // GET function to call at /api/steam/callback
@@ -147,25 +133,32 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  // Create session and sign cookie
-  const ctx = await auth.$context;
-  const newSession = await ctx.internalAdapter.createSession(appUser.id);
-
-  // Delete all previous sessions for this user except the one just created
-  await db
-    .delete(session)
-    .where(and(eq(session.userId, appUser.id), ne(session.id, newSession.id)));
-
-  const signedToken = await signCookieValue(newSession.token, ctx.secret);
   const locale = await getLocale();
 
-  const response = NextResponse.redirect(`${BASE_URL}/${locale}/dashboard`);
-  response.cookies.set('better-auth.session_token', signedToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    maxAge: 30 * 24 * 60 * 60,
-    path: '/',
+  // Create a short-lived, one-time exchange token and persist it.
+  // This bridges the custom Steam OpenID flow to Better Auth, letting Better Auth
+  // create the session and set cookies using its own cookie helpers.
+  const token = randomExchangeToken();
+  const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+
+  await db.insert(steamAuthExchange).values({
+    token,
+    userId: appUser.id,
+    expiresAt,
   });
-  return response;
+
+  // Redirect the browser to the Better Auth plugin endpoint that will:
+  // - consume this exchange token (one-time)
+  // - create a Better Auth session
+  // - set Better Auth cookies
+  // - redirect to the callbackURL
+  //
+  // IMPORTANT: the plugin sanitizes redirects to relative-only paths to prevent open redirects.
+  // So we must pass a relative path here (not an absolute URL).
+  const redirectTo = `/${locale}/dashboard`;
+  const exchangeUrl = new URL(`${BASE_URL}/api/auth/steam/exchange`);
+  exchangeUrl.searchParams.set('token', token);
+  exchangeUrl.searchParams.set('callbackURL', redirectTo);
+
+  return NextResponse.redirect(exchangeUrl);
 }
