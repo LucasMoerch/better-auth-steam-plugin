@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { getLocale } from 'next-intl/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
+import { safeFetch } from '@/lib/api';
 
 const STEAM_VERIFY_URL = process.env.STEAM_OPENID_URL!;
 const STEAM_API_KEY = process.env.STEAM_WEB_API_KEY!;
@@ -20,7 +21,7 @@ interface SteamProfile {
 
 async function getSteamUserData(steamId: string): Promise<SteamProfile | null> {
   const url = `https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/?key=${STEAM_API_KEY}&steamids=${steamId}`;
-  const res = await fetch(url);
+  const res = await safeFetch(url);
   if (!res.ok) return null;
   const data = (await res.json()) as { response: { players: SteamProfile[] } };
   return data.response.players[0] ?? null;
@@ -49,7 +50,7 @@ export async function GET(request: NextRequest) {
     verifyUrl.searchParams.append(k, v),
   );
   verifyUrl.searchParams.set('openid.mode', 'check_authentication');
-  const verifyBody = await (await fetch(verifyUrl.toString())).text();
+  const verifyBody = await (await safeFetch(verifyUrl.toString())).text();
 
   if (!verifyBody.includes('is_valid:true')) {
     return NextResponse.redirect(`${BASE_URL}/login?error=auth_failed`);
