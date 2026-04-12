@@ -7,6 +7,7 @@ import { getLocale } from 'next-intl/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { safeFetch } from '@/lib/api';
+import { auth } from '@/lib/auth';
 
 const STEAM_VERIFY_URL = process.env.STEAM_URL + '/openid/login';
 const STEAM_API_KEY = process.env.STEAM_WEB_API_KEY!;
@@ -28,23 +29,19 @@ async function getSteamUserData(steamId: string): Promise<SteamProfile | null> {
 }
 
 function randomExchangeToken(): string {
-  // Opaque, unguessable token. Stored in DB as-is (consider hashing if you want extra safety).
-  // Uses Node's runtime randomUUID which is available in the Next.js Node runtime.
   return crypto.randomUUID();
 }
 
-// GET function to call at /api/steam/callback
 export async function GET(request: NextRequest) {
   const params = Object.fromEntries(
     new URL(request.url).searchParams.entries(),
-  ); // Retrieve params from url
+  );
 
   if (params['openid.mode'] !== 'id_res') {
-    // If not successful
     return NextResponse.redirect(`${BASE_URL}/login?error=auth_failed`);
   }
 
-  // Verify with Steam
+  // 1. Verify with Steam
   const verifyUrl = new URL(STEAM_VERIFY_URL);
   Object.entries(params).forEach(([k, v]) =>
     verifyUrl.searchParams.append(k, v),
@@ -56,7 +53,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${BASE_URL}/login?error=auth_failed`);
   }
 
-  // Extract SteamID64
+  // 2. Extract SteamID64
   const steamIdMatch = params['openid.claimed_id']?.match(
     /https:\/\/steamcommunity\.com\/openid\/id\/(\d+)/,
   );
@@ -66,59 +63,87 @@ export async function GET(request: NextRequest) {
   const steamIdStr = steamIdMatch[1];
   const steamIdNum = BigInt(steamIdStr);
 
-  // Fetch Steam profile
+  // 3. Fetch Steam profile
   const steamProfile = await getSteamUserData(steamIdStr);
   if (!steamProfile) {
     return NextResponse.redirect(`${BASE_URL}/login?error=no_profile`);
   }
 
-  // Find or create user
-  let appUser = await db.query.user.findFirst({
-    where: eq(user.steamId, steamIdNum),
+  // 4. Check for an active Better Auth session
+  const activeSession = await auth.api.getSession({
+    headers: request.headers,
   });
 
-  let isNewUser = false;
+  let appUser;
 
-  if (!appUser) {
-    isNewUser = true;
-    [appUser] = await db
-      .insert(user)
-      .values({
-        id: crypto.randomUUID(),
-        name: steamProfile.personaname,
-        email: null,
-        image: steamProfile.avatarfull,
-        steamId: steamIdNum,
-        steamPersonaName: steamProfile.personaname,
-        steamAvatarUrl: steamProfile.avatarfull,
-        steamProfileUrl: steamProfile.profileurl,
-      })
-      .returning();
-  } else {
+  if (activeSession) {
+    // --- ACCOUNT LINKING FLOW ---
+    appUser = activeSession.user;
+
+    const existingSteamUser = await db.query.user.findFirst({
+      where: eq(user.steamId, steamIdNum),
+    });
+
+    if (existingSteamUser && existingSteamUser.id !== appUser.id) {
+      // Conflict: Steam account belongs to another user
+      return NextResponse.redirect(
+        `${BASE_URL}/settings?error=steam_already_linked`,
+      );
+    }
+
+    // Update existing user's Steam columns
     await db
       .update(user)
       .set({
-        name: steamProfile.personaname,
-        image: steamProfile.avatarfull,
+        steamId: steamIdNum,
         steamPersonaName: steamProfile.personaname,
         steamAvatarUrl: steamProfile.avatarfull,
+        image: steamProfile.avatarfull,
         steamProfileUrl: steamProfile.profileurl,
+        // Decide if you want to overwrite their primary `image` and `name` here
       })
-      .where(eq(user.steamId, steamIdNum));
-  }
+      .where(eq(user.id, appUser.id));
+  } else {
+    appUser = await db.query.user.findFirst({
+      where: eq(user.steamId, steamIdNum),
+    });
 
-  // Fetch and store database at first login
-  if (isNewUser) {
-    try {
-      const count = await storeInventoryForUser(appUser.id, steamIdNum);
-      logger.info(`Stored ${count} inventory items for new user ${appUser.id}`);
-    } catch (error) {
-      // Do not block login if inventory is private or API is down
-      logger.error({ error }, 'Failed to fetch inventory on first login');
+    if (!appUser) {
+      [appUser] = await db
+        .insert(user)
+        .values({
+          id: crypto.randomUUID(),
+          name: steamProfile.personaname,
+          email: null,
+          image: steamProfile.avatarfull,
+          steamId: steamIdNum,
+          steamPersonaName: steamProfile.personaname,
+          steamAvatarUrl: steamProfile.avatarfull,
+          steamProfileUrl: steamProfile.profileurl,
+        })
+        .returning();
+    } else {
+      await db
+        .update(user)
+        .set({
+          name: steamProfile.personaname,
+          image: steamProfile.avatarfull,
+          steamPersonaName: steamProfile.personaname,
+          steamAvatarUrl: steamProfile.avatarfull,
+          steamProfileUrl: steamProfile.profileurl,
+        })
+        .where(eq(user.steamId, steamIdNum));
     }
   }
 
-  // Upsert Steam account record
+  try {
+    const count = await storeInventoryForUser(appUser.id, steamIdNum);
+    logger.info(`Stored ${count} inventory items for new user ${appUser.id}`);
+  } catch (error) {
+    logger.error({ error }, 'Failed to fetch inventory on first login');
+  }
+
+  // 6. Upsert Steam account record
   const existingAccount = await db.query.account.findFirst({
     where: eq(account.accountId, steamIdStr),
   });
@@ -136,11 +161,18 @@ export async function GET(request: NextRequest) {
 
   const locale = await getLocale();
 
-  // Create a short-lived, one-time exchange token and persist it.
-  // This bridges the custom Steam OpenID flow to Better Auth, letting Better Auth
-  // create the session and set cookies using its own cookie helpers.
+  // 7. Routing
+  if (activeSession) {
+    // Since they are already logged in, we don't need an exchange token.
+    // Just redirect them back to the settings page (or wherever they linked from).
+    return NextResponse.redirect(
+      `${BASE_URL}/${locale}/settings?success=steam_linked`,
+    );
+  }
+
+  // 8. Generate Exchange Token for unauthenticated users
   const token = randomExchangeToken();
-  const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
+  const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
   await db.insert(steamAuthExchange).values({
     token,
@@ -148,14 +180,6 @@ export async function GET(request: NextRequest) {
     expiresAt,
   });
 
-  // Redirect the browser to the Better Auth plugin endpoint that will:
-  // - consume this exchange token (one-time)
-  // - create a Better Auth session
-  // - set Better Auth cookies
-  // - redirect to the callbackURL
-  //
-  // IMPORTANT: the plugin sanitizes redirects to relative-only paths to prevent open redirects.
-  // So we must pass a relative path here (not an absolute URL).
   const redirectTo = `/${locale}/dashboard`;
   const exchangeUrl = new URL(`${BASE_URL}/api/auth/steam/exchange`);
   exchangeUrl.searchParams.set('token', token);
