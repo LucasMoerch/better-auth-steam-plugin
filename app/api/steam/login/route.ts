@@ -2,7 +2,7 @@ import env from '@/lib/env';
 import { NextResponse } from 'next/server';
 
 export async function GET() {
-  const url = new URL(env.STEAM_OPENID_URL);
+  const url = new URL(env.STEAM_URL + '/openid/login');
 
   url.searchParams.set('openid.ns', 'http://specs.openid.net/auth/2.0');
   url.searchParams.set('openid.mode', 'checkid_setup');

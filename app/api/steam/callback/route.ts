@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { safeFetch } from '@/lib/api';
 
-const STEAM_VERIFY_URL = process.env.STEAM_OPENID_URL!;
+const STEAM_VERIFY_URL = process.env.STEAM_URL + 'openid/login';
 const STEAM_API_KEY = process.env.STEAM_WEB_API_KEY!;
 const BASE_URL = process.env.BASE_URL;
 
