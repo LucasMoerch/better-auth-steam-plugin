@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
     appUser = activeSession.user;
 
     const existingSteamUser = await db.query.user.findFirst({
-      where: eq(user.steamId, steamIdNum),
+      where: { RAW: eq(user.steamId, steamIdNum) },
     });
 
     if (existingSteamUser && existingSteamUser.id !== appUser.id) {
@@ -105,7 +105,7 @@ export async function GET(request: NextRequest) {
       .where(eq(user.id, appUser.id));
   } else {
     appUser = await db.query.user.findFirst({
-      where: eq(user.steamId, steamIdNum),
+      where: { RAW: eq(user.steamId, steamIdNum) },
     });
 
     if (!appUser) {
@@ -145,7 +145,7 @@ export async function GET(request: NextRequest) {
 
   // 6. Upsert Steam account record
   const existingAccount = await db.query.account.findFirst({
-    where: eq(account.accountId, steamIdStr),
+    where: { RAW: eq(account.accountId, steamIdStr) },
   });
 
   if (!existingAccount) {
