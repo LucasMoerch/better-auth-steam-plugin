@@ -1,4 +1,4 @@
-import { account, user } from '@/db/schema/auth';
+import { account, emailSettings, user } from '@/db/schema/auth';
 import { steamAuthExchange } from '@/db/schema/steam-exchange';
 import { db } from '@/lib/db';
 import { storeInventoryForUser } from '@/lib/connections/store-inventory';
@@ -122,6 +122,8 @@ export async function GET(request: NextRequest) {
           steamProfileUrl: steamProfile.profileurl,
         })
         .returning();
+
+      await db.insert(emailSettings).values({ userId: appUser.id });
     } else {
       await db
         .update(user)
