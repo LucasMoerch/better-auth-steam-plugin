@@ -108,6 +108,7 @@ export async function GET(request: NextRequest) {
       where: { steamId: steamIdNum },
     });
 
+    const ref = request.cookies.get('ref')?.value ?? null;
     if (!appUser) {
       [appUser] = await db
         .insert(user)
@@ -120,6 +121,7 @@ export async function GET(request: NextRequest) {
           steamPersonaName: steamProfile.personaname,
           steamAvatarUrl: steamProfile.avatarfull,
           steamProfileUrl: steamProfile.profileurl,
+          referredBy: ref,
         })
         .returning();
 
