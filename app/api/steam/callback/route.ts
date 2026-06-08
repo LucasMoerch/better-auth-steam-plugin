@@ -109,6 +109,7 @@ export async function GET(request: NextRequest) {
     });
 
     const ref = request.cookies.get('ref')?.value ?? null;
+
     if (!appUser) {
       [appUser] = await db
         .insert(user)
@@ -125,7 +126,9 @@ export async function GET(request: NextRequest) {
         })
         .returning();
 
-      await db.insert(emailSettings).values({ userId: appUser.id });
+      await db.insert(emailSettings).values({
+        userId: appUser.id,
+      });
     } else {
       await db
         .update(user)
