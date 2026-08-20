@@ -1,13 +1,14 @@
 import { account, emailSettings, user } from '@/db/schema/auth';
 import { steamAuthExchange } from '@/db/schema/steam-exchange';
 import { db } from '@/lib/db';
-import { storeInventoryForUser } from '@/lib/connections/store-inventory';
 import { eq } from 'drizzle-orm';
 import { getLocale } from 'next-intl/server';
 import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { safeFetch } from '@/lib/api';
 import { auth } from '@/lib/auth';
+import { getBoss } from '@/lib/queue/boss';
+import { SYNC_INVENTORY_FOR_USER_QUEUE } from '@/lib/queue/queues';
 
 const STEAM_VERIFY_URL = process.env.STEAM_URL + '/openid/login';
 const STEAM_API_KEY = process.env.STEAM_WEB_API_KEY!;
@@ -144,10 +145,16 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const count = await storeInventoryForUser(appUser.id, steamIdNum);
-    logger.info(`Stored ${count} inventory items for new user ${appUser.id}`);
+    const boss = await getBoss();
+    await boss.createQueue(SYNC_INVENTORY_FOR_USER_QUEUE); // idempotent, safe here too
+    await boss.send(
+      SYNC_INVENTORY_FOR_USER_QUEUE,
+      { userId: appUser.id, steamId: steamIdNum.toString() },
+      { singletonKey: `inventory-sync-${appUser.id}` }, // collapses rapid duplicate triggers
+    );
+    logger.info(`Enqueued inventory sync for new user ${appUser.id}`);
   } catch (error) {
-    logger.error({ error }, 'Failed to fetch inventory on first login');
+    logger.error({ error }, 'Failed to enqueue inventory sync on first login');
   }
 
   // 6. Upsert Steam account record
