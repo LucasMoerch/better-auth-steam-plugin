@@ -146,7 +146,6 @@ export async function GET(request: NextRequest) {
 
   try {
     const boss = await getBoss();
-    await boss.createQueue(SYNC_INVENTORY_FOR_USER_QUEUE); // idempotent, safe here too
     await boss.send(
       SYNC_INVENTORY_FOR_USER_QUEUE,
       { userId: appUser.id, steamId: steamIdNum.toString() },
