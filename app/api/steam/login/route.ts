@@ -1,7 +1,10 @@
 import env from '@/lib/env';
-import { NextResponse } from 'next/server';
+import { safeCallbackUrl } from '@/lib/safe-callback-url';
+import { NextRequest, NextResponse } from 'next/server';
 
-export async function GET() {
+const AUTH_CALLBACK_COOKIE = 'auth_callback_url'; // Temp cookie to store where the user came from before Steam-login
+
+export async function GET(request: NextRequest) {
   const url = new URL(env.STEAM_URL + '/openid/login');
 
   url.searchParams.set('openid.ns', 'http://specs.openid.net/auth/2.0');
@@ -20,5 +23,30 @@ export async function GET() {
     'http://specs.openid.net/auth/2.0/identifier_select',
   );
 
-  return NextResponse.redirect(url);
+  const response = NextResponse.redirect(url);
+  const rawCallbackURL = request.nextUrl.searchParams.get('callbackURL');
+  const validatedCallbackURL = rawCallbackURL
+    ? safeCallbackUrl(rawCallbackURL, '')
+    : '';
+  const isSecure = env.BASE_URL.startsWith('https://');
+
+  if (validatedCallbackURL) {
+    response.cookies.set(AUTH_CALLBACK_COOKIE, validatedCallbackURL, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: isSecure,
+      path: '/',
+      maxAge: 600,
+    });
+  } else if (request.cookies.has(AUTH_CALLBACK_COOKIE)) {
+    response.cookies.set(AUTH_CALLBACK_COOKIE, '', {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: isSecure,
+      path: '/',
+      maxAge: 0,
+    });
+  }
+
+  return response;
 }

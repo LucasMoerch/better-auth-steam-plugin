@@ -8,6 +8,7 @@ import { logger } from '@/lib/logger';
 import { safeFetch } from '@/lib/api';
 import { auth } from '@/lib/auth';
 import { hasSessionCookie } from '@/lib/auth-cookie';
+import { safeCallbackUrl } from '@/lib/safe-callback-url';
 import { getBoss } from '@/lib/queue/boss';
 import { SYNC_INVENTORY_FOR_USER_QUEUE } from '@/lib/queue/queues';
 
@@ -196,10 +197,22 @@ export async function GET(request: NextRequest) {
     expiresAt,
   });
 
-  const redirectTo = `/${locale}/dashboard`;
+  const rawCallbackCookie = request.cookies.get('auth_callback_url')?.value;
+  const redirectTo = safeCallbackUrl(rawCallbackCookie, `/${locale}/dashboard`);
   const exchangeUrl = new URL(`${BASE_URL}/api/auth/steam/exchange`);
   exchangeUrl.searchParams.set('token', token);
   exchangeUrl.searchParams.set('callbackURL', redirectTo);
 
-  return NextResponse.redirect(exchangeUrl);
+  const response = NextResponse.redirect(exchangeUrl);
+  if (rawCallbackCookie !== undefined) {
+    response.cookies.set('auth_callback_url', '', {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: BASE_URL?.startsWith('https://') ?? false,
+      path: '/',
+      maxAge: 0,
+    });
+  }
+
+  return response;
 }

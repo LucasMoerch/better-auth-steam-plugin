@@ -2,6 +2,7 @@ import type { BetterAuthPlugin } from 'better-auth';
 import { createAuthEndpoint, APIError } from 'better-auth/api';
 import { z } from 'zod';
 import { makeSignature } from 'better-auth/crypto';
+import { safeCallbackUrl } from '../safe-callback-url';
 
 type MaybeCookie = {
   name: string;
@@ -43,12 +44,8 @@ export type SteamExchangeOptions = {
 };
 
 function sanitizeRedirectTarget(input: string | undefined): string {
-  // Allow only relative redirects to prevent open-redirect attacks.
-  // If you later need absolute URLs, validate against trusted origins.
-  if (!input) return '/';
-  if (!input.startsWith('/')) return '/';
-  if (input.startsWith('//')) return '/';
-  return input;
+  // Allow only safe relative redirects to prevent open-redirect attacks.
+  return safeCallbackUrl(input, '/');
 }
 
 export const steamExchangePlugin = (
