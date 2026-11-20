@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/logger';
 import { safeFetch } from '@/lib/api';
 import { auth } from '@/lib/auth';
+import { hasSessionCookie } from '@/lib/auth-cookie';
 import { getBoss } from '@/lib/queue/boss';
 import { SYNC_INVENTORY_FOR_USER_QUEUE } from '@/lib/queue/queues';
 
@@ -70,10 +71,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${BASE_URL}/login?error=no_profile`);
   }
 
-  // 4. Check for an active Better Auth session
-  const activeSession = await auth.api.getSession({
-    headers: request.headers,
-  });
+  // 4. Check for an active Better Auth session (skip DB call if no cookie)
+  const activeSession = hasSessionCookie(request.cookies)
+    ? await auth.api.getSession({
+        headers: request.headers,
+      })
+    : null;
 
   let appUser;
 
