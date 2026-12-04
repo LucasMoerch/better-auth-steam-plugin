@@ -121,6 +121,33 @@ export const steamExchangePlugin = (
 
           ctx.setCookie(name, signedToken, options);
 
+          // Clear any pre-existing cookieCache (`session_data` + chunked `.0`/`.1`
+          // cookies) and `dont_remember` cookie so a prior account's session state
+          // cannot shadow or alter the freshly minted Steam session.
+          const { sessionData, dontRememberToken } = ctx.context.authCookies;
+          ctx.setCookie(sessionData.name, '', {
+            ...sessionData.attributes,
+            maxAge: 0,
+          });
+          ctx.setCookie(dontRememberToken.name, '', {
+            ...dontRememberToken.attributes,
+            maxAge: 0,
+          });
+
+          const rawCookieHeader = ctx.headers?.get('cookie') ?? '';
+          if (rawCookieHeader) {
+            const chunkPrefix = `${sessionData.name}.`;
+            for (const part of rawCookieHeader.split(';')) {
+              const cookieName = part.split('=')[0]?.trim();
+              if (cookieName && cookieName.startsWith(chunkPrefix)) {
+                ctx.setCookie(cookieName, '', {
+                  ...sessionData.attributes,
+                  maxAge: 0,
+                });
+              }
+            }
+          }
+
           // 6) Server-side redirect after cookies are set (relative-only)
           const redirectTo = sanitizeRedirectTarget(ctx.query.callbackURL);
 

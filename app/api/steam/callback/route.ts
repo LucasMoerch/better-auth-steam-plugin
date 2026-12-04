@@ -4,10 +4,12 @@ import { db } from '@/lib/db';
 import { eq } from 'drizzle-orm';
 import { getLocale } from 'next-intl/server';
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidateTag } from 'next/cache';
+import { userInventoryCacheTag } from '@/db/queries/inventory';
 import { logger } from '@/lib/logger';
 import { safeFetch } from '@/lib/api';
-import { auth } from '@/lib/auth';
-import { hasSessionCookie } from '@/lib/auth-cookie';
+import { clearSessionDataCookies } from '@/lib/auth-cookie';
+import { getFreshSession } from '@/lib/auth/session';
 import { safeCallbackUrl } from '@/lib/safe-callback-url';
 import { getBoss } from '@/lib/queue/boss';
 import { SYNC_INVENTORY_FOR_USER_QUEUE } from '@/lib/queue/queues';
@@ -72,12 +74,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${BASE_URL}/login?error=no_profile`);
   }
 
-  // 4. Check for an active Better Auth session (skip DB call if no cookie)
-  const activeSession = hasSessionCookie(request.cookies)
-    ? await auth.api.getSession({
-        headers: request.headers,
-      })
-    : null;
+  // 4. Check for an active Better Auth session (validate against Postgres on account link)
+  const activeSession = await getFreshSession(request.headers);
 
   let appUser;
 
@@ -181,10 +179,17 @@ export async function GET(request: NextRequest) {
   // 7. Routing
   if (activeSession) {
     // Since they are already logged in, we don't need an exchange token.
-    // Just redirect them back to the settings page (or wherever they linked from).
-    return NextResponse.redirect(
+    // Clear Better Auth's cached session_data cookie and expire any cached empty
+    // inventory so the next request reflects the newly linked Steam account immediately.
+    revalidateTag(userInventoryCacheTag(appUser.id), { expire: 0 });
+    const response = NextResponse.redirect(
       `${BASE_URL}/${locale}/settings?success=steam_linked`,
     );
+    clearSessionDataCookies(response.cookies, {
+      secure: BASE_URL?.startsWith('https://') ?? false,
+      existingCookies: request.cookies,
+    });
+    return response;
   }
 
   // 8. Generate Exchange Token for unauthenticated users
