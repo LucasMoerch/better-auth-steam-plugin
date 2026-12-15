@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 24]
+        # Both ends of each supported range, since Better Auth's internals
+        # move. 1.7.0 to 1.7.2 are excluded in peerDependencies. The SQLite
+        # test needs node:sqlite, so it only runs on Node 22.5 and later.
+        better-auth: ['1.6.0', '1.7.3', 'latest']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm add -D better-auth@${{ matrix.better-auth }}
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
