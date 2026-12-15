@@ -13,8 +13,15 @@ import { getFreshSession } from '@/lib/auth/session';
 import { safeCallbackUrl } from '@/lib/safe-callback-url';
 import { getBoss } from '@/lib/queue/boss';
 import { SYNC_INVENTORY_FOR_USER_QUEUE } from '@/lib/queue/queues';
+import env from '@/lib/env';
+import {
+  buildVerificationUrl,
+  checkSteamAssertion,
+  isVerificationValid,
+  STEAM_STATE_COOKIE,
+  STEAM_STATE_COOKIE_PATH,
+} from '@/lib/steam/openid';
 
-const STEAM_VERIFY_URL = process.env.STEAM_URL + '/openid/login';
 const STEAM_API_KEY = process.env.STEAM_WEB_API_KEY!;
 const BASE_URL = process.env.BASE_URL;
 
@@ -38,34 +45,44 @@ function randomExchangeToken(): string {
 }
 
 export async function GET(request: NextRequest) {
-  const params = Object.fromEntries(
-    new URL(request.url).searchParams.entries(),
-  );
+  const response = await handleCallback(request);
+  // The state is single use, whatever the outcome.
+  response.cookies.set(STEAM_STATE_COOKIE, '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: env.BASE_URL.startsWith('https://'),
+    path: STEAM_STATE_COOKIE_PATH,
+    maxAge: 0,
+  });
+  return response;
+}
 
-  if (params['openid.mode'] !== 'id_res') {
+async function handleCallback(request: NextRequest): Promise<NextResponse> {
+  const params = new URL(request.url).searchParams;
+  const openIdConfig = { steamUrl: env.STEAM_URL, baseUrl: env.BASE_URL };
+
+  // 1. Check the assertion was meant for us and for this browser
+  const check = checkSteamAssertion(
+    params,
+    openIdConfig,
+    request.cookies.get(STEAM_STATE_COOKIE)?.value,
+  );
+  if (!check.ok) {
+    if (check.error !== 'not_id_res') {
+      logger.warn({ reason: check.error }, 'Rejected Steam OpenID assertion');
+    }
+    const error =
+      check.error === 'invalid_steamid' ? 'invalid_steamid' : 'auth_failed';
+    return NextResponse.redirect(`${BASE_URL}/login?error=${error}`);
+  }
+
+  // 2. Have Steam verify the signature
+  const verifyRes = await safeFetch(buildVerificationUrl(params, openIdConfig));
+  if (!isVerificationValid(await verifyRes.text())) {
     return NextResponse.redirect(`${BASE_URL}/login?error=auth_failed`);
   }
 
-  // 1. Verify with Steam
-  const verifyUrl = new URL(STEAM_VERIFY_URL);
-  Object.entries(params).forEach(([k, v]) =>
-    verifyUrl.searchParams.append(k, v),
-  );
-  verifyUrl.searchParams.set('openid.mode', 'check_authentication');
-  const verifyBody = await (await safeFetch(verifyUrl.toString())).text();
-
-  if (!verifyBody.includes('is_valid:true')) {
-    return NextResponse.redirect(`${BASE_URL}/login?error=auth_failed`);
-  }
-
-  // 2. Extract SteamID64
-  const steamIdMatch = params['openid.claimed_id']?.match(
-    /https:\/\/steamcommunity\.com\/openid\/id\/(\d+)/,
-  );
-  if (!steamIdMatch) {
-    return NextResponse.redirect(`${BASE_URL}/login?error=invalid_steamid`);
-  }
-  const steamIdStr = steamIdMatch[1];
+  const steamIdStr = check.steamId;
   const steamIdNum = BigInt(steamIdStr);
 
   // 3. Fetch Steam profile
